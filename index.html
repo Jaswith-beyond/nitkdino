@@ -650,7 +650,8 @@ window.MOSPHATE_CONFIG = {
       { photo: "assets/team/Kaivalya Vijay Gharge.jpeg", name: "Kaivalya Vijay Gharge", role: "Cool Dude", desc: "Silent and cool ." },
       { photo: "assets/team/Tushar A Shetty.jpeg", name: "Tushar A Shetty", role: "The Ace", desc: "Always brings his A-game. A solid player in the squad." },
       { photo: "assets/team/Nishanth Kakkuppi.jpeg", name: "Nishanth Kakkuppi", role: "The Hustler", desc: "Keeps pushing forward. No shortcuts, just pure effort." },
-      { photo: "assets/team/Ren .jpeg", name: "Ren", role: "The Enigma", desc: "A little mystery, a lot of character. Never a dull moment." }
+      { photo: "assets/team/Ren .jpeg", name: "Ren", role: "The Enigma", desc: "A little mystery, a lot of character. Never a dull moment." },
+      { photo: "assets/team/Rahul.jpeg", name: "Rahul", role: "The Wing Man", desc: "Always in the corner when it counts. Backs every move, no questions asked." }
     ]
   },
 
@@ -2237,6 +2238,108 @@ const Stages = (function () {
   }
 })();
 
+</script>
+
+<!-- ===== DINO PACK: ESP32-C3 servo lid over Web Bluetooth (self-contained add-on) ===== -->
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- CONFIG ---------- */
+  const DEVICE_PREFIX = 'DinoPack';                              // must match BLEDevice::init() in the firmware
+  const SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+  const CHAR    = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+  const OPEN_ON_NEW_HI = false;                                  // true: lid pops open when a run beats the HI score
+  const HI_OPEN_MS = 3000;
+
+  /* Browsers without Web Bluetooth (Safari, iPhone, Firefox): add nothing to the page. */
+  if (!navigator.bluetooth) return;
+
+  const enc = new TextEncoder();
+  let ch = null, queue = Promise.resolve(), hiTimer = 0;
+
+  /* ---------- UI (shadow root: cannot touch the site's CSS or layout) ---------- */
+  const host = document.createElement('div');
+  host.id = 'dinoPackControl';
+  host.style.cssText = 'position:fixed;right:calc(12px + env(safe-area-inset-right,0px));' +
+                       'bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:85;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `
+    <style>
+      .box{display:flex;flex-direction:column;align-items:flex-end;gap:6px;
+           font:9px/1.3 'Press Start 2P',ui-monospace,monospace;letter-spacing:.5px}
+      button{font:inherit;color:#fff;background:#050505;border:2px solid #fff;padding:10px 12px;cursor:pointer;
+             touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+             -webkit-tap-highlight-color:transparent}
+      button:hover{background:#1a1a1a}
+      button:active,button.on{background:#fff;color:#050505}
+      #hold{display:none}
+      #msg{display:none;color:#fff;background:#050505;border:2px solid #fff;padding:6px 8px;max-width:240px;text-align:right}
+    </style>
+    <div class="box">
+      <span id="msg" role="status"></span>
+      <button id="conn" type="button">CONNECT PACK</button>
+      <button id="hold" type="button">HOLD TO OPEN</button>
+    </div>`;
+  document.body.appendChild(host);
+  const $ = id => root.getElementById(id);
+  const say = t => { const m = $('msg'); m.textContent = t; m.style.display = t ? 'block' : 'none'; };
+
+  /* ---------- BLE ---------- */
+  const send = cmd => {
+    queue = queue.then(() => ch && ch.writeValueWithoutResponse(enc.encode(cmd))).catch(() => {});
+    return queue;
+  };
+  const open  = () => { $('hold').classList.add('on');    return send('1'); };
+  const close = () => { $('hold').classList.remove('on'); return send('0'); };
+
+  async function connect() {
+    try {
+      say('');
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: DEVICE_PREFIX }],
+        optionalServices: [SERVICE]
+      });
+      device.addEventListener('gattserverdisconnected', () => {
+        ch = null;
+        $('hold').style.display = 'none'; $('hold').classList.remove('on');
+        $('conn').style.display = '';
+        say('PACK DISCONNECTED');
+      });
+      const server = await device.gatt.connect();
+      const svc = await server.getPrimaryService(SERVICE);
+      ch = await svc.getCharacteristic(CHAR);
+      $('conn').style.display = 'none';
+      $('hold').style.display = 'block';
+    } catch (e) {
+      say(e && e.name === 'NotFoundError' ? '' : 'COULD NOT CONNECT');   // NotFoundError = picker cancelled
+    }
+  }
+
+  $('conn').addEventListener('click', connect);
+
+  const hold = $('hold');
+  hold.addEventListener('pointerdown', e => { e.preventDefault(); try { hold.setPointerCapture(e.pointerId); } catch (x) {} open(); });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => hold.addEventListener(ev, close));
+  hold.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('blur', close);                                   // safety: lid closes if the window loses focus
+  document.addEventListener('visibilitychange', () => { if (document.hidden) close(); });
+
+  /* ---------- optional: open the lid on a new HI score ---------- */
+  if (OPEN_ON_NEW_HI && window.App) {
+    const prev = App.onGame; let best = null;
+    App.onGame = function (state, s, h) {
+      if (prev) prev.apply(this, arguments);
+      if (best === null) best = h;
+      if (state === 'dead' && h > best) {
+        best = h;
+        if (ch) { open(); clearTimeout(hiTimer); hiTimer = setTimeout(close, HI_OPEN_MS); }
+      }
+    };
+  }
+
+  window.dinoPack = { connect, open, close };
+})();
 </script>
 
 </body>
